@@ -223,18 +223,30 @@ cycle is deterministic, which makes reconnection failures reproducible in CI.
 
 ## Tips & tricks
 
-**Audio and codec compatibility** — all streams in the source file are copied,
-including audio. H.264 video with AAC audio is covered by the end-to-end smoke
-test and is the safest choice for broad RTSP client compatibility. Other codecs
-are still passed through unchanged, so both mediamtx and the receiving client
-must support them. Pre-encode an incompatible source before mounting it:
+**Audio and codec compatibility** — a clip with sound gives you a stream with
+sound. One video track and one audio track are copied without re-encoding; other
+audio tracks and subtitles are left out. H.264 with AAC in an MP4 is the safest
+choice, and it is what the smoke test covers.
+
+| | Passes through | Convert first |
+|---|---|---|
+| Video | H.264, H.265, VP8, MPEG-2, MPEG-4 Part 2 | AV1, VP9, ProRes, MJPEG written by ffmpeg |
+| Audio | AAC, MP3, MP2, Opus (mono or stereo), Vorbis, G.711 | AC-3, E-AC-3, DTS, FLAC, ALAC, little-endian PCM, AAC in a `.ts` file |
+
+Anything in the last column stops the container, even when only the audio uses
+it, because ffmpeg cannot publish it over RTSP. Convert the file before mounting
+it:
 
 ```bash
-ffmpeg -i input.mov -c:v libx264 -pix_fmt yuv420p -c:a aac output.mp4
+ffmpeg -i input.mov -c:v libx264 -bf 0 -g 50 -pix_fmt yuv420p -c:a aac output.mp4
 ```
 
-To publish video without a source audio track, remove it beforehand with
-`ffmpeg -i input.mp4 -c:v copy -an video-only.mp4`.
+`-bf 0 -g 50` leaves out B-frames and adds a keyframe every 50 frames, so clients
+get a picture sooner and some of them play the audio with less delay. If only the
+audio needs converting, `ffmpeg -i input.mkv -c:v copy -c:a aac output.mp4` leaves
+the video untouched. To stream without audio, remove the track first with
+`ffmpeg -i input.mp4 -c:v copy -an video-only.mp4`. The generated test pattern has
+no audio, and two-way audio is not supported.
 
 **Health checks** — the image already defines one, so `docker ps` and your orchestrator know when a stream is down. Override it only if you want different timings:
 
@@ -308,8 +320,9 @@ Check a build end to end with the same script CI runs:
 ```
 
 It starts the image and asserts that a real client can read the stream, on the
-default port and on a custom one, that a missing video fails loudly, and that the
-container stops gracefully.
+default port and on a custom one, that audio arrives along with the video, that a
+missing video fails loudly, that the stream recovers from an injected drop, and
+that the container stops gracefully.
 
 ---
 
