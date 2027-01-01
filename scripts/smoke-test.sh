@@ -14,10 +14,10 @@ TEMP_DIRS=()
 
 cleanup() {
   for c in "${CONTAINERS[@]:-}"; do
-    [[ -n "$c" ]] && docker rm -f "$c" >/dev/null 2>&1 || true
+    if [[ -n "$c" ]]; then docker rm -f "$c" >/dev/null 2>&1 || true; fi
   done
   for d in "${TEMP_DIRS[@]:-}"; do
-    [[ -n "$d" ]] && rm -rf "$d"
+    if [[ -n "$d" ]]; then rm -rf "$d"; fi
   done
 }
 trap cleanup EXIT
@@ -188,12 +188,14 @@ docker run -d --name fake-rtsp-smoke-8 \
   -e STREAM_NAME=audio-video \
   "$IMAGE" >/dev/null
 wait_for_healthy fake-rtsp-smoke-8
-OUT="$(probe rtsp://127.0.0.1:8558/audio-video)"
+# ffprobe lists a track as soon as it is announced, so count packets as well.
+OUT="$(docker run --rm --network host --entrypoint ffprobe "$IMAGE" \
+  -v error -rtsp_transport tcp -i rtsp://127.0.0.1:8558/audio-video \
+  -read_intervals %+2 -count_packets \
+  -show_entries stream=codec_name,codec_type,nb_read_packets -of csv=p=0)"
 echo "$OUT"
-grep -q "codec_type=video" <<<"$OUT" || fail "expected a video stream"
-grep -q "codec_name=h264" <<<"$OUT" || fail "expected h264 video to pass through"
-grep -q "codec_type=audio" <<<"$OUT" || fail "expected an audio stream"
-grep -q "codec_name=aac" <<<"$OUT" || fail "expected AAC audio to pass through"
+grep -q "^h264,video,[1-9]" <<<"$OUT" || fail "expected h264 video to reach the client"
+grep -q "^aac,audio,[1-9]" <<<"$OUT" || fail "expected AAC audio to reach the client"
 
 echo
 echo "All smoke tests passed for $IMAGE"
