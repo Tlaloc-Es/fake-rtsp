@@ -10,10 +10,14 @@ REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 VIDEO="${VIDEO:-videos/parking.mp4}"
 
 CONTAINERS=()
+TEMP_DIRS=()
 
 cleanup() {
   for c in "${CONTAINERS[@]:-}"; do
-    [[ -n "$c" ]] && docker rm -f "$c" >/dev/null 2>&1 || true
+    if [[ -n "$c" ]]; then docker rm -f "$c" >/dev/null 2>&1 || true; fi
+  done
+  for d in "${TEMP_DIRS[@]:-}"; do
+    if [[ -n "$d" ]]; then rm -rf "$d"; fi
   done
 }
 trap cleanup EXIT
@@ -47,7 +51,7 @@ probe() {
   local url="$1"
   docker run --rm --network host --entrypoint ffprobe "$IMAGE" \
     -v error -rtsp_transport tcp -i "$url" \
-    -show_entries stream=codec_name,width,height \
+    -show_entries stream=codec_type,codec_name,width,height \
     -of default=noprint_wrappers=1
 }
 
@@ -160,8 +164,38 @@ for _ in $(seq 1 8); do
 done
 [[ "$SEEN_RECOVERY" == true ]] || fail "stream did not recover after the configured gap"
 
-docker logs fake-rtsp-smoke-7 2>&1 | grep -q "Recovering stream after injected drop" \
+grep -q "Recovering stream after injected drop" <<<"$(docker logs fake-rtsp-smoke-7 2>&1)" \
   || fail "fault supervisor did not log a deterministic recovery"
+
+echo "==> Case 8: audio and video survive stream copy"
+AUDIO_FIXTURE_DIR="$(mktemp -d)"
+TEMP_DIRS+=("$AUDIO_FIXTURE_DIR")
+docker run --rm --entrypoint ffmpeg \
+  -v "${AUDIO_FIXTURE_DIR}:/fixture" \
+  "$IMAGE" \
+  -v error \
+  -f lavfi -i "testsrc2=size=320x240:rate=25" \
+  -f lavfi -i "sine=frequency=1000:sample_rate=48000" \
+  -t 2 -c:v libx264 -pix_fmt yuv420p -c:a aac -shortest \
+  /fixture/audio-video.mp4
+
+docker rm -f fake-rtsp-smoke-8 >/dev/null 2>&1 || true
+CONTAINERS+=("fake-rtsp-smoke-8")
+docker run -d --name fake-rtsp-smoke-8 \
+  -p 8558:8554 \
+  -v "${AUDIO_FIXTURE_DIR}:/videos:ro" \
+  -e VIDEO_PATH=/videos/audio-video.mp4 \
+  -e STREAM_NAME=audio-video \
+  "$IMAGE" >/dev/null
+wait_for_healthy fake-rtsp-smoke-8
+# ffprobe lists a track as soon as it is announced, so count packets as well.
+OUT="$(docker run --rm --network host --entrypoint ffprobe "$IMAGE" \
+  -v error -rtsp_transport tcp -i rtsp://127.0.0.1:8558/audio-video \
+  -read_intervals %+2 -count_packets \
+  -show_entries stream=codec_name,codec_type,nb_read_packets -of csv=p=0)"
+echo "$OUT"
+grep -q "^h264,video,[1-9]" <<<"$OUT" || fail "expected h264 video to reach the client"
+grep -q "^aac,audio,[1-9]" <<<"$OUT" || fail "expected AAC audio to reach the client"
 
 echo
 echo "All smoke tests passed for $IMAGE"
