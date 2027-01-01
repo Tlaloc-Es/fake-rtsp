@@ -164,7 +164,7 @@ for _ in $(seq 1 8); do
 done
 [[ "$SEEN_RECOVERY" == true ]] || fail "stream did not recover after the configured gap"
 
-docker logs fake-rtsp-smoke-7 2>&1 | grep -q "Recovering stream after injected drop" \
+grep -q "Recovering stream after injected drop" <<<"$(docker logs fake-rtsp-smoke-7 2>&1)" \
   || fail "fault supervisor did not log a deterministic recovery"
 
 echo "==> Case 8: audio and video survive stream copy"
