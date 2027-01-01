@@ -5,6 +5,16 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- Opt-in fault injection: `FAULT_DROP_EVERY` and `FAULT_DROP_FOR` take the stream
+  offline on a fixed schedule and bring it back, so client reconnection can be
+  tested deterministically.
+- Audio passthrough is covered by the smoke test, and the README lists which
+  codecs and tracks are published and which need converting first.
+
 ## [1.0.0] - 2026-08-03
 
 First tagged release, and the first one with a published container image.
@@ -49,4 +59,5 @@ First tagged release, and the first one with a published container image.
   pulls badge rendered as "invalid", and `Build from source` cloned `fake-rtsp`
   then changed into `fake_rtsp`.
 
+[Unreleased]: https://github.com/Tlaloc-Es/fake-rtsp/compare/v1.0.0...HEAD
 [1.0.0]: https://github.com/Tlaloc-Es/fake-rtsp/releases/tag/v1.0.0
