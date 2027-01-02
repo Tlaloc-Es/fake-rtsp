@@ -276,5 +276,24 @@ for METHOD in basic digest; do
   PORT=$((PORT + 1))
 done
 
+echo "==> Case 12: the stream catches up after a stall"
+docker rm -f fake-rtsp-smoke-12 >/dev/null 2>&1 || true
+CONTAINERS+=("fake-rtsp-smoke-12")
+docker run -d --name fake-rtsp-smoke-12 \
+  -p 8563:8554 \
+  -v "${REPO_ROOT}/${VIDEO}:/videos/video.mp4:ro" \
+  "$IMAGE" >/dev/null
+wait_for_healthy fake-rtsp-smoke-12
+docker pause fake-rtsp-smoke-12 >/dev/null
+sleep 8
+docker unpause fake-rtsp-smoke-12 >/dev/null
+# It is 8 seconds behind, so for 8 seconds it has to run at double speed
+OUT="$(docker run --rm --network host --entrypoint ffmpeg "$IMAGE" \
+  -v error -stats -rtsp_transport tcp -i rtsp://127.0.0.1:8563/stream \
+  -t 6 -c copy -copyinkf -f null - 2>&1 | tr '\r' '\n')"
+SPEED="$(sed -n 's/.*speed= *\([0-9.]*\)x.*/\1/p' <<<"$OUT" | tail -1)"
+echo "speed after the stall: ${SPEED}x"
+awk -v speed="$SPEED" 'BEGIN { exit !(speed > 1.7) }' || fail "the stream stays behind after a stall"
+
 echo
 echo "All smoke tests passed for $IMAGE"

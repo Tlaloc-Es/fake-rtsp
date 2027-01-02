@@ -151,6 +151,8 @@ RTSP_URL="rtsp://127.0.0.1:${RTSP_PORT}/${STREAM_NAME}"
 
 # Publish over TCP: ffmpeg defaults to UDP, where a keyframe larger than the
 # socket buffer loses packets and every picture that depends on it is damaged.
+# After a stall, catch up at double speed: the default, 1.05, needs 20 seconds for
+# every second lost, so on a busy machine the delay would only grow.
 start_ffmpeg() {
   if [[ "$USE_TEST_PATTERN" == true ]]; then
     echo "[fake-rtsp] Streaming a generated ${TEST_PATTERN_SIZE}@${TEST_PATTERN_FPS}fps test pattern"
@@ -162,7 +164,7 @@ start_ffmpeg() {
 
     ffmpeg \
       -loglevel warning \
-      -re \
+      -re -readrate_catchup 2 \
       -f lavfi -i "testsrc2=size=${TEST_PATTERN_SIZE}:rate=${TEST_PATTERN_FPS}" \
       -vf "$overlay" \
       -c:v libx264 -preset veryfast -tune zerolatency \
@@ -176,7 +178,7 @@ start_ffmpeg() {
     # -c copy passes the original codec through: no re-encode, no quality loss.
     ffmpeg \
       -loglevel warning \
-      -re \
+      -re -readrate_catchup 2 \
       -stream_loop -1 \
       -i "$VIDEO_PATH" \
       -c copy \
