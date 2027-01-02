@@ -27,8 +27,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   8.1.2).
 - ffmpeg hands the video to mediamtx over TCP instead of UDP. If you limit mediamtx
   yourself, with `MTX_RTSPTRANSPORTS` or your own `mediamtx.yml`, keep `tcp` in the
-  list: with `udp` alone the container now stops. Some pictures of a mounted video
-  reach the client about 40 ms later than before.
+  list: with `udp` alone the container now stops. In your own `mediamtx.yml` also
+  add `writeQueueSize: 4096`, or 4K clips still arrive damaged. Some pictures of a
+  mounted video reach the client about 40 ms later than before.
+- The queue towards each client holds about 6 MB of video instead of 1 MB, so a
+  client that cannot keep up falls further behind before it loses pictures.
+  `MTX_WRITEQUEUESIZE=512` brings back the old limit, and with it damaged 4K clips.
 
 ### Fixed
 
@@ -36,12 +40,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   a keyframe larger than the socket buffer lost packets, which spoiled every
   picture up to the next keyframe. It now uses TCP, and the queue towards each
   client has room for a 4K keyframe. 4K clips suffered constantly, smaller ones
-  now and then.
+  now and then. A client that reads over UDP can still lose part of a 4K keyframe:
+  use TCP, or `RTSP_TRANSPORT=tcp`, for those clips.
 - The delay added up on a busy machine: after every stall ffmpeg caught up at only
   1.05 times the normal speed. It now does so at double speed.
 - H.264 without sound in an AVI or WMV file played too fast from the second loop
   on, and some players stuttered or froze.
-- The quickstart showed no picture where UDP is blocked. It now asks for TCP.
+- The quickstart command in the README showed no picture where UDP is blocked. It
+  now asks for TCP.
 - The container stops at once when mediamtx rejects a setting, instead of after
   ten seconds.
 - The MoQ server that mediamtx enables by default is switched off, like the other
