@@ -326,8 +326,7 @@ does not yet.
 ## Roadmap
 
 - [ONVIF device emulation](https://github.com/Tlaloc-Es/fake-rtsp/issues/1) (WS-Discovery + media profiles), so an NVR discovers the stream like real hardware
-- [Fault injection](https://github.com/Tlaloc-Es/fake-rtsp/issues/2): drop the stream, stall it, add jitter, so clients can be tested against failures
-- [RTSP authentication](https://github.com/Tlaloc-Es/fake-rtsp/issues/3) exposed as environment variables
+- [More fault injection](https://github.com/Tlaloc-Es/fake-rtsp/issues/2): stall the stream and add jitter, on top of the scheduled drops already available
 - [Several streams from one container](https://github.com/Tlaloc-Es/fake-rtsp/issues/4), instead of one container per camera
 - [Concatenating several files](https://github.com/Tlaloc-Es/fake-rtsp/issues/5) into a single continuous stream
 
@@ -355,9 +354,10 @@ Check a build end to end with the same script CI runs:
 ```
 
 It starts the image and asserts that a real client can read the stream, on the
-default port and on a custom one, that audio arrives along with the video, that a
-missing video fails loudly, that the stream recovers from an injected drop, and
-that the container stops gracefully.
+default port and on a custom one, that audio arrives along with the video, that
+large keyframes arrive whole, that a password-protected camera turns away a wrong
+password, that a missing video fails loudly, that the stream recovers from an
+injected drop and catches up after a stall, and that the container stops gracefully.
 
 ---
 
