@@ -3,6 +3,7 @@ name: CI
 on:
   pull_request:
   workflow_dispatch:
+  workflow_call:
 
 permissions:
   contents: read
@@ -14,8 +15,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: ShellCheck entrypoint.sh
-        run: shellcheck entrypoint.sh
+      - name: ShellCheck
+        run: shellcheck entrypoint.sh scripts/*.sh
 
       - name: Hadolint Dockerfile
         uses: hadolint/hadolint-action@v3.1.0
@@ -26,8 +27,11 @@ jobs:
         run: docker compose config --quiet
 
   smoke:
-    name: Build and stream smoke test
-    runs-on: ubuntu-latest
+    name: Build and stream smoke test (${{ matrix.runner }})
+    strategy:
+      matrix:
+        runner: [ubuntu-latest, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v4
 
@@ -39,8 +43,8 @@ jobs:
           context: .
           load: true
           tags: fake-rtsp:ci
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+          cache-from: type=gha,scope=${{ runner.arch }}
+          cache-to: type=gha,mode=max,scope=${{ runner.arch }}
 
       - name: Stream smoke test
         run: ./scripts/smoke-test.sh fake-rtsp:ci

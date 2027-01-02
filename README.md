@@ -30,11 +30,17 @@ docker run --rm -p 8554:8554 ghcr.io/tlaloc-es/fake-rtsp
 ```
 
 ```bash
-ffplay rtsp://localhost:8554/stream   # or open it in VLC
+ffplay -rtsp_transport tcp rtsp://localhost:8554/stream   # or open it in VLC
 ```
 
 You get a generated 720p test pattern with a burnt-in clock, so you can see at a
 glance that the stream is live and eyeball the latency.
+
+**No picture, or a damaged one from a 4K clip?** Most clients ask for the video
+over UDP. Firewalls often block it, `-p 8554:8554` does not map it, and it can lose
+part of a very large keyframe. Tell the client to use TCP, as above, or start the
+camera with `-e RTSP_TRANSPORT=tcp` so that every client does. VLC from the Debian
+and Ubuntu packages cannot play RTSP at all: use `ffplay` there.
 
 **Now with your own footage:**
 
@@ -180,6 +186,10 @@ All options via environment variables — no files to edit.
 | `VIDEO_PATH` | `/videos/video.mp4` | Path to the video inside the container |
 | `STREAM_NAME` | `stream` | RTSP path: `rtsp://host:port/<name>` |
 | `RTSP_PORT` | `8554` | Port mediamtx listens on |
+| `RTSP_TRANSPORT` | `any` | `any` lets each client choose UDP or TCP, `tcp` makes all of them use TCP; several cameras with `--network host` need `tcp` |
+| `RTSP_USER` | unset | User name that clients have to give; set together with `RTSP_PASSWORD` |
+| `RTSP_PASSWORD` | unset | Password that clients have to give |
+| `RTSP_AUTH_METHOD` | `basic` | How clients send the password: `basic` or `digest` |
 | `TEST_PATTERN` | `auto` | `auto` falls back to a generated pattern when nothing is mounted, `always` forces it, `never` fails instead |
 | `TEST_PATTERN_SIZE` | `1280x720` | Resolution of the generated pattern |
 | `TEST_PATTERN_FPS` | `25` | Frame rate of the generated pattern |
@@ -188,6 +198,31 @@ All options via environment variables — no files to edit.
 
 Pointing `VIDEO_PATH` at a file that does not exist is always an error — the
 fallback only applies when you did not ask for a specific video.
+
+### Password-protected camera
+
+Practically every real camera asks for credentials. This one does too:
+
+```bash
+docker run --rm -p 8554:8554 \
+  -e RTSP_USER=admin \
+  -e RTSP_PASSWORD=secret \
+  ghcr.io/tlaloc-es/fake-rtsp
+```
+
+```bash
+ffplay -rtsp_transport tcp rtsp://admin:secret@localhost:8554/stream
+```
+
+Without the right password a client gets `401 Unauthorized`. The user name and the
+password can have unaccented letters, digits and these symbols:
+`! # $ & ( ) * + - . ; < = > @ [ ] ^ _ { }`. With any other character the container
+stops at start. Symbols have to be percent-encoded in the URL, which is a good
+thing to test: `p@ss` becomes `p%40ss`.
+
+These variables need version 1.1.0 or later. An older image ignores them without a
+warning and stays open to everybody, so if you already have one, run
+`docker pull ghcr.io/tlaloc-es/fake-rtsp` first.
 
 ### Test client reconnection
 
@@ -260,7 +295,7 @@ healthcheck:
   retries: 3
 ```
 
-**Authentication** — mediamtx supports per-path credentials. Extend `mediamtx.yml` with username/password to test authenticated RTSP flows.
+If the camera has a password, add it to that URL: `rtsp://admin:secret@127.0.0.1:8554/parking`.
 
 **Keep videos out of the image** — always mount via volume. Never bake video files into the Docker image — they'll bloat it and slow down every `docker pull`.
 
@@ -291,8 +326,7 @@ does not yet.
 ## Roadmap
 
 - [ONVIF device emulation](https://github.com/Tlaloc-Es/fake-rtsp/issues/1) (WS-Discovery + media profiles), so an NVR discovers the stream like real hardware
-- [Fault injection](https://github.com/Tlaloc-Es/fake-rtsp/issues/2): drop the stream, stall it, add jitter, so clients can be tested against failures
-- [RTSP authentication](https://github.com/Tlaloc-Es/fake-rtsp/issues/3) exposed as environment variables
+- [More fault injection](https://github.com/Tlaloc-Es/fake-rtsp/issues/2): stall the stream and add jitter, on top of the scheduled drops already available
 - [Several streams from one container](https://github.com/Tlaloc-Es/fake-rtsp/issues/4), instead of one container per camera
 - [Concatenating several files](https://github.com/Tlaloc-Es/fake-rtsp/issues/5) into a single continuous stream
 
@@ -320,9 +354,10 @@ Check a build end to end with the same script CI runs:
 ```
 
 It starts the image and asserts that a real client can read the stream, on the
-default port and on a custom one, that audio arrives along with the video, that a
-missing video fails loudly, that the stream recovers from an injected drop, and
-that the container stops gracefully.
+default port and on a custom one, that audio arrives along with the video, that
+large keyframes arrive whole, that a password-protected camera turns away a wrong
+password, that a missing video fails loudly, that the stream recovers from an
+injected drop and catches up after a stall, and that the container stops gracefully.
 
 ---
 

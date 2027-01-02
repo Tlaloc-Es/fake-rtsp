@@ -9,6 +9,10 @@ readonly FONT="/usr/share/fonts/dejavu/DejaVuSansMono.ttf"
 VIDEO_PATH="${VIDEO_PATH:-$DEFAULT_VIDEO_PATH}"
 STREAM_NAME="${STREAM_NAME:-stream}"
 RTSP_PORT="${RTSP_PORT:-8554}"
+RTSP_TRANSPORT="${RTSP_TRANSPORT:-any}"
+RTSP_USER="${RTSP_USER:-}"
+RTSP_PASSWORD="${RTSP_PASSWORD:-}"
+RTSP_AUTH_METHOD="${RTSP_AUTH_METHOD:-basic}"
 TEST_PATTERN="${TEST_PATTERN:-auto}"
 TEST_PATTERN_SIZE="${TEST_PATTERN_SIZE:-1280x720}"
 TEST_PATTERN_FPS="${TEST_PATTERN_FPS:-25}"
@@ -22,6 +26,34 @@ case "$TEST_PATTERN" in
     exit 1
     ;;
 esac
+
+case "$RTSP_TRANSPORT" in
+  any | tcp) ;;
+  *)
+    echo "[fake-rtsp] ERROR: RTSP_TRANSPORT must be any or tcp (got: ${RTSP_TRANSPORT})" >&2
+    exit 1
+    ;;
+esac
+
+case "$RTSP_AUTH_METHOD" in
+  basic | digest) ;;
+  *)
+    echo "[fake-rtsp] ERROR: RTSP_AUTH_METHOD must be basic or digest (got: ${RTSP_AUTH_METHOD})" >&2
+    exit 1
+    ;;
+esac
+
+if [[ -n "$RTSP_USER" || -n "$RTSP_PASSWORD" ]]; then
+  if [[ -z "$RTSP_USER" || -z "$RTSP_PASSWORD" ]]; then
+    echo "[fake-rtsp] ERROR: RTSP_USER and RTSP_PASSWORD must be set together" >&2
+    exit 1
+  fi
+  if [[ "$RTSP_USER" == "any" ]]; then
+    # mediamtx reads the name "any" as "everybody, without a password"
+    echo "[fake-rtsp] ERROR: RTSP_USER cannot be 'any'" >&2
+    exit 1
+  fi
+fi
 
 if [[ -n "$FAULT_DROP_EVERY" || -n "$FAULT_DROP_FOR" ]]; then
   if [[ -z "$FAULT_DROP_EVERY" || -z "$FAULT_DROP_FOR" ]]; then
@@ -61,6 +93,27 @@ echo "[fake-rtsp] Starting mediamtx on port ${RTSP_PORT}..."
 # This is what makes RTSP_PORT actually move the listening port.
 export MTX_RTSPADDRESS=":${RTSP_PORT}"
 
+if [[ "$RTSP_TRANSPORT" == "tcp" ]]; then
+  export MTX_RTSPTRANSPORTS=tcp
+fi
+
+if [[ -n "$RTSP_USER" ]]; then
+  export MTX_RTSPAUTHMETHODS="$RTSP_AUTH_METHOD"
+  export MTX_AUTHINTERNALUSERS_0_USER="$RTSP_USER"
+  export MTX_AUTHINTERNALUSERS_0_PASS="$RTSP_PASSWORD"
+  export MTX_AUTHINTERNALUSERS_0_PERMISSIONS_0_ACTION=read
+  # ffmpeg publishes from inside the container without a password
+  export MTX_AUTHINTERNALUSERS_1_USER=any
+  export MTX_AUTHINTERNALUSERS_1_IPS=127.0.0.1
+  export MTX_AUTHINTERNALUSERS_1_PERMISSIONS_0_ACTION=publish
+  # The healthcheck has its own user, so RTSP_PASSWORD never has to be escaped
+  # to fit in its URL
+  export MTX_AUTHINTERNALUSERS_2_USER=healthcheck
+  export MTX_AUTHINTERNALUSERS_2_PASS=healthcheck
+  export MTX_AUTHINTERNALUSERS_2_IPS=127.0.0.1
+  export MTX_AUTHINTERNALUSERS_2_PERMISSIONS_0_ACTION=read
+fi
+
 /mediamtx /mediamtx.yml &
 MEDIAMTX_PID=$!
 FFMPEG_PID=""
@@ -86,11 +139,20 @@ for _ in $(seq 1 100); do
   if (exec 3<>"/dev/tcp/127.0.0.1/${RTSP_PORT}") 2>/dev/null; then
     break
   fi
+  # mediamtx exits at once when it rejects a value, and has already said why
+  if ! kill -0 "$MEDIAMTX_PID" 2>/dev/null; then
+    wait "$MEDIAMTX_PID"
+    exit 1
+  fi
   sleep 0.1
 done
 
 RTSP_URL="rtsp://127.0.0.1:${RTSP_PORT}/${STREAM_NAME}"
 
+# Publish over TCP: ffmpeg defaults to UDP, where a keyframe larger than the
+# socket buffer loses packets and every picture that depends on it is damaged.
+# After a stall, catch up at double speed: the default, 1.05, needs 20 seconds for
+# every second lost, so on a busy machine the delay would only grow.
 start_ffmpeg() {
   if [[ "$USE_TEST_PATTERN" == true ]]; then
     echo "[fake-rtsp] Streaming a generated ${TEST_PATTERN_SIZE}@${TEST_PATTERN_FPS}fps test pattern"
@@ -102,12 +164,12 @@ start_ffmpeg() {
 
     ffmpeg \
       -loglevel warning \
-      -re \
+      -re -readrate_catchup 2 \
       -f lavfi -i "testsrc2=size=${TEST_PATTERN_SIZE}:rate=${TEST_PATTERN_FPS}" \
       -vf "$overlay" \
       -c:v libx264 -preset veryfast -tune zerolatency \
       -pix_fmt yuv420p -g "$(( TEST_PATTERN_FPS * 2 ))" \
-      -f rtsp \
+      -f rtsp -rtsp_transport tcp \
       "$RTSP_URL" &
   else
     echo "[fake-rtsp] Streaming '${VIDEO_PATH}' → rtsp://0.0.0.0:${RTSP_PORT}/${STREAM_NAME}"
@@ -116,11 +178,11 @@ start_ffmpeg() {
     # -c copy passes the original codec through: no re-encode, no quality loss.
     ffmpeg \
       -loglevel warning \
-      -re \
+      -re -readrate_catchup 2 \
       -stream_loop -1 \
       -i "$VIDEO_PATH" \
       -c copy \
-      -f rtsp \
+      -f rtsp -rtsp_transport tcp \
       "$RTSP_URL" &
   fi
   FFMPEG_PID=$!

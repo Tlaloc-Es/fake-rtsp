@@ -197,5 +197,103 @@ echo "$OUT"
 grep -q "^h264,video,[1-9]" <<<"$OUT" || fail "expected h264 video to reach the client"
 grep -q "^aac,audio,[1-9]" <<<"$OUT" || fail "expected AAC audio to reach the client"
 
+echo "==> Case 9: large keyframes reach the client whole"
+docker run --rm --entrypoint ffmpeg \
+  -v "${AUDIO_FIXTURE_DIR}:/fixture" \
+  "$IMAGE" \
+  -v error \
+  -f lavfi -i "testsrc2=size=1920x1080:rate=5,noise=alls=40:allf=t" \
+  -t 3 -c:v libx264 -preset ultrafast -qp 27 -g 5 -pix_fmt yuv420p \
+  /fixture/large.mp4
+
+docker rm -f fake-rtsp-smoke-9 >/dev/null 2>&1 || true
+CONTAINERS+=("fake-rtsp-smoke-9")
+docker run -d --name fake-rtsp-smoke-9 \
+  -p 8559:8554 \
+  -v "${AUDIO_FIXTURE_DIR}:/videos:ro" \
+  -e VIDEO_PATH=/videos/large.mp4 \
+  "$IMAGE" >/dev/null
+wait_for_healthy fake-rtsp-smoke-9
+docker run --rm --network host --entrypoint ffmpeg "$IMAGE" \
+  -v error -rtsp_transport tcp -i rtsp://127.0.0.1:8559/stream -t 6 -c copy -f null -
+# mediamtx logs every packet it loses or drops
+LOG="$(docker logs fake-rtsp-smoke-9 2>&1)"
+if grep -E "packets? lost|too slow" <<<"$LOG"; then
+  fail "video was lost inside the container"
+fi
+
+echo "==> Case 10: RTSP_TRANSPORT=tcp needs nothing but the RTSP port"
+docker rm -f fake-rtsp-smoke-10 fake-rtsp-smoke-10b >/dev/null 2>&1 || true
+CONTAINERS+=("fake-rtsp-smoke-10" "fake-rtsp-smoke-10b")
+docker run -d --name fake-rtsp-smoke-10 \
+  -p 8560:8554 \
+  -e RTSP_TRANSPORT=tcp \
+  "$IMAGE" >/dev/null
+# Two cameras can share one network, as with --network host or in a Kubernetes pod
+docker run -d --name fake-rtsp-smoke-10b \
+  --network container:fake-rtsp-smoke-10 \
+  -e RTSP_TRANSPORT=tcp \
+  -e RTSP_PORT=8555 \
+  "$IMAGE" >/dev/null
+wait_for_healthy fake-rtsp-smoke-10
+wait_for_healthy fake-rtsp-smoke-10b
+# A client with no transport option asks for UDP first and has to end up on TCP.
+# Without the setting it can wait forever for packets a firewall drops.
+OUT="$(docker run --rm --network host --entrypoint timeout "$IMAGE" 30 \
+  ffprobe -v error -i rtsp://127.0.0.1:8560/stream \
+  -show_entries stream=codec_name -of csv=p=0 || true)"
+echo "$OUT"
+grep -q "h264" <<<"$OUT" || fail "expected a client with default options to read the stream"
+
+echo "==> Case 11: RTSP_USER and RTSP_PASSWORD protect the stream"
+PORT=8561
+for METHOD in basic digest; do
+  docker rm -f "fake-rtsp-smoke-11-$METHOD" >/dev/null 2>&1 || true
+  CONTAINERS+=("fake-rtsp-smoke-11-$METHOD")
+  docker run -d --name "fake-rtsp-smoke-11-$METHOD" \
+    -p "$PORT:8554" \
+    -e RTSP_USER=admin \
+    -e RTSP_PASSWORD='p@ss' \
+    -e RTSP_AUTH_METHOD="$METHOD" \
+    "$IMAGE" >/dev/null
+  PORT=$((PORT + 1))
+done
+PORT=8561
+for METHOD in basic digest; do
+  wait_for_healthy "fake-rtsp-smoke-11-$METHOD"
+  # ffprobe speaks both methods, so look at which one the camera asks for
+  OUT="$(docker exec "fake-rtsp-smoke-11-$METHOD" ffprobe -v trace -rtsp_transport tcp \
+    -i rtsp://127.0.0.1:8554/stream 2>&1 || true)"
+  grep -qi "WWW-Authenticate: $METHOD " <<<"$OUT" || fail "$METHOD: the camera asks for another login method"
+  # The healthcheck login is public, so it must only work inside the container
+  for LOGIN in "" "admin:wrong@" "healthcheck:healthcheck@"; do
+    OUT="$(probe "rtsp://${LOGIN}127.0.0.1:${PORT}/stream" 2>&1 || true)"
+    grep -q "401 Unauthorized" <<<"$OUT" || fail "$METHOD: expected a 401 for login '${LOGIN}', got: $OUT"
+  done
+  OUT="$(probe "rtsp://admin:p%40ss@127.0.0.1:${PORT}/stream")"
+  grep -q "codec_name=h264" <<<"$OUT" || fail "$METHOD: expected the right password to play the stream"
+  echo "$METHOD: no password and a wrong one are rejected, the right one plays"
+  PORT=$((PORT + 1))
+done
+
+echo "==> Case 12: the stream catches up after a stall"
+docker rm -f fake-rtsp-smoke-12 >/dev/null 2>&1 || true
+CONTAINERS+=("fake-rtsp-smoke-12")
+docker run -d --name fake-rtsp-smoke-12 \
+  -p 8563:8554 \
+  -v "${REPO_ROOT}/${VIDEO}:/videos/video.mp4:ro" \
+  "$IMAGE" >/dev/null
+wait_for_healthy fake-rtsp-smoke-12
+docker pause fake-rtsp-smoke-12 >/dev/null
+sleep 8
+docker unpause fake-rtsp-smoke-12 >/dev/null
+# It is 8 seconds behind, so for 8 seconds it has to run at double speed
+OUT="$(docker run --rm --network host --entrypoint ffmpeg "$IMAGE" \
+  -v error -stats -rtsp_transport tcp -i rtsp://127.0.0.1:8563/stream \
+  -t 6 -c copy -copyinkf -f null - 2>&1 | tr '\r' '\n')"
+SPEED="$(sed -n 's/.*speed= *\([0-9.]*\)x.*/\1/p' <<<"$OUT" | tail -1)"
+echo "speed after the stall: ${SPEED}x"
+awk -v speed="$SPEED" 'BEGIN { exit !(speed > 1.7) }' || fail "the stream stays behind after a stall"
+
 echo
 echo "All smoke tests passed for $IMAGE"

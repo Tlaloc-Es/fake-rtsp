@@ -5,15 +5,45 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [1.1.0] - 2027-01-02
 
 ### Added
 
+- Password-protected cameras: `RTSP_USER` and `RTSP_PASSWORD` make clients log
+  in, and `RTSP_AUTH_METHOD` chooses between `basic` and `digest`.
+- `RTSP_TRANSPORT=tcp` makes every client use TCP, so the camera works behind a
+  firewall that blocks UDP, and several cameras can run with `--network host` or in
+  one Kubernetes pod, each on its own `RTSP_PORT`.
 - Opt-in fault injection: `FAULT_DROP_EVERY` and `FAULT_DROP_FOR` take the stream
   offline on a fixed schedule and bring it back, so client reconnection can be
   tested deterministically.
 - Audio passthrough is covered by the smoke test, and the README lists which
   codecs and tracks are published and which need converting first.
+- The smoke test also runs on a real arm64 machine before anything is published.
+
+### Changed
+
+- The image now carries mediamtx 1.23.0 (was 1.19.3) and ffmpeg 8.1.4 (was
+  8.1.2).
+- ffmpeg hands the video to mediamtx over TCP instead of UDP. If you limit mediamtx
+  yourself, with `MTX_RTSPTRANSPORTS` or your own `mediamtx.yml`, keep `tcp` in the
+  list: with `udp` alone the container now stops. Some pictures of a mounted video
+  reach the client about 40 ms later than before.
+
+### Fixed
+
+- Damaged and missing pictures. ffmpeg handed the video to mediamtx over UDP, and
+  a keyframe larger than the socket buffer lost packets, which spoiled every
+  picture up to the next keyframe. It now uses TCP, and the queue towards each
+  client has room for a 4K keyframe. 4K clips suffered constantly, smaller ones
+  now and then.
+- The delay added up on a busy machine: after every stall ffmpeg caught up at only
+  1.05 times the normal speed. It now does so at double speed.
+- The quickstart showed no picture where UDP is blocked. It now asks for TCP.
+- The container stops at once when mediamtx rejects a setting, instead of after
+  ten seconds.
+- The MoQ server that mediamtx enables by default is switched off, like the other
+  protocols that are not used.
 
 ## [1.0.0] - 2026-08-03
 
@@ -59,5 +89,5 @@ First tagged release, and the first one with a published container image.
   pulls badge rendered as "invalid", and `Build from source` cloned `fake-rtsp`
   then changed into `fake_rtsp`.
 
-[Unreleased]: https://github.com/Tlaloc-Es/fake-rtsp/compare/v1.0.0...HEAD
+[1.1.0]: https://github.com/Tlaloc-Es/fake-rtsp/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/Tlaloc-Es/fake-rtsp/releases/tag/v1.0.0
