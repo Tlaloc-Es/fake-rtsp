@@ -91,6 +91,8 @@ done
 
 RTSP_URL="rtsp://127.0.0.1:${RTSP_PORT}/${STREAM_NAME}"
 
+# Publish over TCP: ffmpeg defaults to UDP, where a keyframe larger than the
+# socket buffer loses packets and every picture that depends on it is damaged.
 start_ffmpeg() {
   if [[ "$USE_TEST_PATTERN" == true ]]; then
     echo "[fake-rtsp] Streaming a generated ${TEST_PATTERN_SIZE}@${TEST_PATTERN_FPS}fps test pattern"
@@ -107,7 +109,7 @@ start_ffmpeg() {
       -vf "$overlay" \
       -c:v libx264 -preset veryfast -tune zerolatency \
       -pix_fmt yuv420p -g "$(( TEST_PATTERN_FPS * 2 ))" \
-      -f rtsp \
+      -f rtsp -rtsp_transport tcp \
       "$RTSP_URL" &
   else
     echo "[fake-rtsp] Streaming '${VIDEO_PATH}' → rtsp://0.0.0.0:${RTSP_PORT}/${STREAM_NAME}"
@@ -120,7 +122,7 @@ start_ffmpeg() {
       -stream_loop -1 \
       -i "$VIDEO_PATH" \
       -c copy \
-      -f rtsp \
+      -f rtsp -rtsp_transport tcp \
       "$RTSP_URL" &
   fi
   FFMPEG_PID=$!

@@ -197,5 +197,30 @@ echo "$OUT"
 grep -q "^h264,video,[1-9]" <<<"$OUT" || fail "expected h264 video to reach the client"
 grep -q "^aac,audio,[1-9]" <<<"$OUT" || fail "expected AAC audio to reach the client"
 
+echo "==> Case 9: large keyframes reach the client whole"
+docker run --rm --entrypoint ffmpeg \
+  -v "${AUDIO_FIXTURE_DIR}:/fixture" \
+  "$IMAGE" \
+  -v error \
+  -f lavfi -i "testsrc2=size=1920x1080:rate=5,noise=alls=40:allf=t" \
+  -t 3 -c:v libx264 -preset ultrafast -qp 27 -g 5 -pix_fmt yuv420p \
+  /fixture/large.mp4
+
+docker rm -f fake-rtsp-smoke-9 >/dev/null 2>&1 || true
+CONTAINERS+=("fake-rtsp-smoke-9")
+docker run -d --name fake-rtsp-smoke-9 \
+  -p 8559:8554 \
+  -v "${AUDIO_FIXTURE_DIR}:/videos:ro" \
+  -e VIDEO_PATH=/videos/large.mp4 \
+  "$IMAGE" >/dev/null
+wait_for_healthy fake-rtsp-smoke-9
+docker run --rm --network host --entrypoint ffmpeg "$IMAGE" \
+  -v error -rtsp_transport tcp -i rtsp://127.0.0.1:8559/stream -t 6 -c copy -f null -
+# mediamtx logs every packet it loses or drops
+LOG="$(docker logs fake-rtsp-smoke-9 2>&1)"
+if grep -E "packets? lost|too slow" <<<"$LOG"; then
+  fail "video was lost inside the container"
+fi
+
 echo
 echo "All smoke tests passed for $IMAGE"

@@ -10,6 +10,12 @@ logLevel: warn
 rtsp: yes
 rtspAddress: :8554
 
+# Packets waiting to be sent to each client. The default, 512, is about 740 KB:
+# less than one 4K keyframe, and whatever does not fit is dropped. This is also how
+# far behind, about 6 MB, a client slower than the video can fall before that.
+# Must be a power of two.
+writeQueueSize: 4096
+
 # Disable unused protocols to keep the container lean
 rtmp: no
 hls: no
