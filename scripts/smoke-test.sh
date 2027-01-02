@@ -222,5 +222,28 @@ if grep -E "packets? lost|too slow" <<<"$LOG"; then
   fail "video was lost inside the container"
 fi
 
+echo "==> Case 10: RTSP_TRANSPORT=tcp needs nothing but the RTSP port"
+docker rm -f fake-rtsp-smoke-10 fake-rtsp-smoke-10b >/dev/null 2>&1 || true
+CONTAINERS+=("fake-rtsp-smoke-10" "fake-rtsp-smoke-10b")
+docker run -d --name fake-rtsp-smoke-10 \
+  -p 8560:8554 \
+  -e RTSP_TRANSPORT=tcp \
+  "$IMAGE" >/dev/null
+# Two cameras can share one network, as with --network host or in a Kubernetes pod
+docker run -d --name fake-rtsp-smoke-10b \
+  --network container:fake-rtsp-smoke-10 \
+  -e RTSP_TRANSPORT=tcp \
+  -e RTSP_PORT=8555 \
+  "$IMAGE" >/dev/null
+wait_for_healthy fake-rtsp-smoke-10
+wait_for_healthy fake-rtsp-smoke-10b
+# A client with no transport option asks for UDP first and has to end up on TCP.
+# Without the setting it can wait forever for packets a firewall drops.
+OUT="$(docker run --rm --network host --entrypoint timeout "$IMAGE" 30 \
+  ffprobe -v error -i rtsp://127.0.0.1:8560/stream \
+  -show_entries stream=codec_name -of csv=p=0 || true)"
+echo "$OUT"
+grep -q "h264" <<<"$OUT" || fail "expected a client with default options to read the stream"
+
 echo
 echo "All smoke tests passed for $IMAGE"

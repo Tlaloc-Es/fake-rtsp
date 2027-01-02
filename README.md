@@ -30,11 +30,17 @@ docker run --rm -p 8554:8554 ghcr.io/tlaloc-es/fake-rtsp
 ```
 
 ```bash
-ffplay rtsp://localhost:8554/stream   # or open it in VLC
+ffplay -rtsp_transport tcp rtsp://localhost:8554/stream   # or open it in VLC
 ```
 
 You get a generated 720p test pattern with a burnt-in clock, so you can see at a
 glance that the stream is live and eyeball the latency.
+
+**No picture, or a damaged one from a 4K clip?** Most clients ask for the video
+over UDP. Firewalls often block it, `-p 8554:8554` does not map it, and it can lose
+part of a very large keyframe. Tell the client to use TCP, as above, or start the
+camera with `-e RTSP_TRANSPORT=tcp` so that every client does. VLC from the Debian
+and Ubuntu packages cannot play RTSP at all: use `ffplay` there.
 
 **Now with your own footage:**
 
@@ -180,6 +186,7 @@ All options via environment variables — no files to edit.
 | `VIDEO_PATH` | `/videos/video.mp4` | Path to the video inside the container |
 | `STREAM_NAME` | `stream` | RTSP path: `rtsp://host:port/<name>` |
 | `RTSP_PORT` | `8554` | Port mediamtx listens on |
+| `RTSP_TRANSPORT` | `any` | `any` lets each client choose UDP or TCP, `tcp` makes all of them use TCP; several cameras with `--network host` need `tcp` |
 | `TEST_PATTERN` | `auto` | `auto` falls back to a generated pattern when nothing is mounted, `always` forces it, `never` fails instead |
 | `TEST_PATTERN_SIZE` | `1280x720` | Resolution of the generated pattern |
 | `TEST_PATTERN_FPS` | `25` | Frame rate of the generated pattern |

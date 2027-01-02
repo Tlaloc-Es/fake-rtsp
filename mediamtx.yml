@@ -21,6 +21,7 @@ rtmp: no
 hls: no
 webrtc: no
 srt: no
+moq: no
 
 # Allow any source to publish (ffmpeg on localhost)
 # and any client to read

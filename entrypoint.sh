@@ -9,6 +9,7 @@ readonly FONT="/usr/share/fonts/dejavu/DejaVuSansMono.ttf"
 VIDEO_PATH="${VIDEO_PATH:-$DEFAULT_VIDEO_PATH}"
 STREAM_NAME="${STREAM_NAME:-stream}"
 RTSP_PORT="${RTSP_PORT:-8554}"
+RTSP_TRANSPORT="${RTSP_TRANSPORT:-any}"
 TEST_PATTERN="${TEST_PATTERN:-auto}"
 TEST_PATTERN_SIZE="${TEST_PATTERN_SIZE:-1280x720}"
 TEST_PATTERN_FPS="${TEST_PATTERN_FPS:-25}"
@@ -19,6 +20,14 @@ case "$TEST_PATTERN" in
   auto | always | never) ;;
   *)
     echo "[fake-rtsp] ERROR: TEST_PATTERN must be auto, always or never (got: ${TEST_PATTERN})" >&2
+    exit 1
+    ;;
+esac
+
+case "$RTSP_TRANSPORT" in
+  any | tcp) ;;
+  *)
+    echo "[fake-rtsp] ERROR: RTSP_TRANSPORT must be any or tcp (got: ${RTSP_TRANSPORT})" >&2
     exit 1
     ;;
 esac
@@ -60,6 +69,10 @@ echo "[fake-rtsp] Starting mediamtx on port ${RTSP_PORT}..."
 # mediamtx reads MTX_* variables and they take precedence over mediamtx.yml.
 # This is what makes RTSP_PORT actually move the listening port.
 export MTX_RTSPADDRESS=":${RTSP_PORT}"
+
+if [[ "$RTSP_TRANSPORT" == "tcp" ]]; then
+  export MTX_RTSPTRANSPORTS=tcp
+fi
 
 /mediamtx /mediamtx.yml &
 MEDIAMTX_PID=$!
