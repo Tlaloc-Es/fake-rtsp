@@ -245,5 +245,36 @@ OUT="$(docker run --rm --network host --entrypoint timeout "$IMAGE" 30 \
 echo "$OUT"
 grep -q "h264" <<<"$OUT" || fail "expected a client with default options to read the stream"
 
+echo "==> Case 11: RTSP_USER and RTSP_PASSWORD protect the stream"
+PORT=8561
+for METHOD in basic digest; do
+  docker rm -f "fake-rtsp-smoke-11-$METHOD" >/dev/null 2>&1 || true
+  CONTAINERS+=("fake-rtsp-smoke-11-$METHOD")
+  docker run -d --name "fake-rtsp-smoke-11-$METHOD" \
+    -p "$PORT:8554" \
+    -e RTSP_USER=admin \
+    -e RTSP_PASSWORD='p@ss' \
+    -e RTSP_AUTH_METHOD="$METHOD" \
+    "$IMAGE" >/dev/null
+  PORT=$((PORT + 1))
+done
+PORT=8561
+for METHOD in basic digest; do
+  wait_for_healthy "fake-rtsp-smoke-11-$METHOD"
+  # ffprobe speaks both methods, so look at which one the camera asks for
+  OUT="$(docker exec "fake-rtsp-smoke-11-$METHOD" ffprobe -v trace -rtsp_transport tcp \
+    -i rtsp://127.0.0.1:8554/stream 2>&1 || true)"
+  grep -qi "WWW-Authenticate: $METHOD " <<<"$OUT" || fail "$METHOD: the camera asks for another login method"
+  # The healthcheck login is public, so it must only work inside the container
+  for LOGIN in "" "admin:wrong@" "healthcheck:healthcheck@"; do
+    OUT="$(probe "rtsp://${LOGIN}127.0.0.1:${PORT}/stream" 2>&1 || true)"
+    grep -q "401 Unauthorized" <<<"$OUT" || fail "$METHOD: expected a 401 for login '${LOGIN}', got: $OUT"
+  done
+  OUT="$(probe "rtsp://admin:p%40ss@127.0.0.1:${PORT}/stream")"
+  grep -q "codec_name=h264" <<<"$OUT" || fail "$METHOD: expected the right password to play the stream"
+  echo "$METHOD: no password and a wrong one are rejected, the right one plays"
+  PORT=$((PORT + 1))
+done
+
 echo
 echo "All smoke tests passed for $IMAGE"

@@ -33,8 +33,9 @@ COPY mediamtx.yml /mediamtx.yml
 COPY entrypoint.sh /entrypoint.sh
 RUN chmod +x /entrypoint.sh
 
-# Shell form via /bin/sh -c so RTSP_PORT and STREAM_NAME expand at runtime
+# Shell form via /bin/sh -c so RTSP_PORT and STREAM_NAME expand at runtime.
+# The user only exists, and is only asked for, when RTSP_USER is set.
 HEALTHCHECK --interval=30s --timeout=10s --start-period=15s --retries=3 \
-  CMD ["/bin/sh", "-c", "ffprobe -v error -rtsp_transport tcp -i \"rtsp://127.0.0.1:${RTSP_PORT}/${STREAM_NAME}\" -show_entries format=format_name -of csv=p=0 || exit 1"]
+  CMD ["/bin/sh", "-c", "ffprobe -v error -rtsp_transport tcp -i \"rtsp://healthcheck:healthcheck@127.0.0.1:${RTSP_PORT}/${STREAM_NAME}\" -show_entries format=format_name -of csv=p=0 || exit 1"]
 
 ENTRYPOINT ["/entrypoint.sh"]

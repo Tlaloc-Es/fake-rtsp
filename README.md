@@ -187,6 +187,9 @@ All options via environment variables — no files to edit.
 | `STREAM_NAME` | `stream` | RTSP path: `rtsp://host:port/<name>` |
 | `RTSP_PORT` | `8554` | Port mediamtx listens on |
 | `RTSP_TRANSPORT` | `any` | `any` lets each client choose UDP or TCP, `tcp` makes all of them use TCP; several cameras with `--network host` need `tcp` |
+| `RTSP_USER` | unset | User name that clients have to give; set together with `RTSP_PASSWORD` |
+| `RTSP_PASSWORD` | unset | Password that clients have to give |
+| `RTSP_AUTH_METHOD` | `basic` | How clients send the password: `basic` or `digest` |
 | `TEST_PATTERN` | `auto` | `auto` falls back to a generated pattern when nothing is mounted, `always` forces it, `never` fails instead |
 | `TEST_PATTERN_SIZE` | `1280x720` | Resolution of the generated pattern |
 | `TEST_PATTERN_FPS` | `25` | Frame rate of the generated pattern |
@@ -195,6 +198,31 @@ All options via environment variables — no files to edit.
 
 Pointing `VIDEO_PATH` at a file that does not exist is always an error — the
 fallback only applies when you did not ask for a specific video.
+
+### Password-protected camera
+
+Practically every real camera asks for credentials. This one does too:
+
+```bash
+docker run --rm -p 8554:8554 \
+  -e RTSP_USER=admin \
+  -e RTSP_PASSWORD=secret \
+  ghcr.io/tlaloc-es/fake-rtsp
+```
+
+```bash
+ffplay -rtsp_transport tcp rtsp://admin:secret@localhost:8554/stream
+```
+
+Without the right password a client gets `401 Unauthorized`. The user name and the
+password can have unaccented letters, digits and these symbols:
+`! # $ & ( ) * + - . ; < = > @ [ ] ^ _ { }`. With any other character the container
+stops at start. Symbols have to be percent-encoded in the URL, which is a good
+thing to test: `p@ss` becomes `p%40ss`.
+
+These variables need version 1.1.0 or later. An older image ignores them without a
+warning and stays open to everybody, so if you already have one, run
+`docker pull ghcr.io/tlaloc-es/fake-rtsp` first.
 
 ### Test client reconnection
 
@@ -267,7 +295,7 @@ healthcheck:
   retries: 3
 ```
 
-**Authentication** — mediamtx supports per-path credentials. Extend `mediamtx.yml` with username/password to test authenticated RTSP flows.
+If the camera has a password, add it to that URL: `rtsp://admin:secret@127.0.0.1:8554/parking`.
 
 **Keep videos out of the image** — always mount via volume. Never bake video files into the Docker image — they'll bloat it and slow down every `docker pull`.
 

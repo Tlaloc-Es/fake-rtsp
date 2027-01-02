@@ -10,6 +10,9 @@ VIDEO_PATH="${VIDEO_PATH:-$DEFAULT_VIDEO_PATH}"
 STREAM_NAME="${STREAM_NAME:-stream}"
 RTSP_PORT="${RTSP_PORT:-8554}"
 RTSP_TRANSPORT="${RTSP_TRANSPORT:-any}"
+RTSP_USER="${RTSP_USER:-}"
+RTSP_PASSWORD="${RTSP_PASSWORD:-}"
+RTSP_AUTH_METHOD="${RTSP_AUTH_METHOD:-basic}"
 TEST_PATTERN="${TEST_PATTERN:-auto}"
 TEST_PATTERN_SIZE="${TEST_PATTERN_SIZE:-1280x720}"
 TEST_PATTERN_FPS="${TEST_PATTERN_FPS:-25}"
@@ -31,6 +34,26 @@ case "$RTSP_TRANSPORT" in
     exit 1
     ;;
 esac
+
+case "$RTSP_AUTH_METHOD" in
+  basic | digest) ;;
+  *)
+    echo "[fake-rtsp] ERROR: RTSP_AUTH_METHOD must be basic or digest (got: ${RTSP_AUTH_METHOD})" >&2
+    exit 1
+    ;;
+esac
+
+if [[ -n "$RTSP_USER" || -n "$RTSP_PASSWORD" ]]; then
+  if [[ -z "$RTSP_USER" || -z "$RTSP_PASSWORD" ]]; then
+    echo "[fake-rtsp] ERROR: RTSP_USER and RTSP_PASSWORD must be set together" >&2
+    exit 1
+  fi
+  if [[ "$RTSP_USER" == "any" ]]; then
+    # mediamtx reads the name "any" as "everybody, without a password"
+    echo "[fake-rtsp] ERROR: RTSP_USER cannot be 'any'" >&2
+    exit 1
+  fi
+fi
 
 if [[ -n "$FAULT_DROP_EVERY" || -n "$FAULT_DROP_FOR" ]]; then
   if [[ -z "$FAULT_DROP_EVERY" || -z "$FAULT_DROP_FOR" ]]; then
@@ -72,6 +95,23 @@ export MTX_RTSPADDRESS=":${RTSP_PORT}"
 
 if [[ "$RTSP_TRANSPORT" == "tcp" ]]; then
   export MTX_RTSPTRANSPORTS=tcp
+fi
+
+if [[ -n "$RTSP_USER" ]]; then
+  export MTX_RTSPAUTHMETHODS="$RTSP_AUTH_METHOD"
+  export MTX_AUTHINTERNALUSERS_0_USER="$RTSP_USER"
+  export MTX_AUTHINTERNALUSERS_0_PASS="$RTSP_PASSWORD"
+  export MTX_AUTHINTERNALUSERS_0_PERMISSIONS_0_ACTION=read
+  # ffmpeg publishes from inside the container without a password
+  export MTX_AUTHINTERNALUSERS_1_USER=any
+  export MTX_AUTHINTERNALUSERS_1_IPS=127.0.0.1
+  export MTX_AUTHINTERNALUSERS_1_PERMISSIONS_0_ACTION=publish
+  # The healthcheck has its own user, so RTSP_PASSWORD never has to be escaped
+  # to fit in its URL
+  export MTX_AUTHINTERNALUSERS_2_USER=healthcheck
+  export MTX_AUTHINTERNALUSERS_2_PASS=healthcheck
+  export MTX_AUTHINTERNALUSERS_2_IPS=127.0.0.1
+  export MTX_AUTHINTERNALUSERS_2_PERMISSIONS_0_ACTION=read
 fi
 
 /mediamtx /mediamtx.yml &
