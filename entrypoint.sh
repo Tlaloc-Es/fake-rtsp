@@ -86,6 +86,11 @@ for _ in $(seq 1 100); do
   if (exec 3<>"/dev/tcp/127.0.0.1/${RTSP_PORT}") 2>/dev/null; then
     break
   fi
+  # mediamtx exits at once when it rejects a value, and has already said why
+  if ! kill -0 "$MEDIAMTX_PID" 2>/dev/null; then
+    wait "$MEDIAMTX_PID"
+    exit 1
+  fi
   sleep 0.1
 done
 
