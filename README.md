@@ -269,8 +269,9 @@ choice, and it is what the smoke test covers.
 | Audio | AAC, MP3, MP2, Opus (mono or stereo), Vorbis, G.711 | AC-3, E-AC-3, DTS, FLAC, ALAC, little-endian PCM, AAC in a `.ts` file |
 
 Anything in the last column stops the container, even when only the audio uses
-it, because ffmpeg cannot publish it over RTSP. Convert the file before mounting
-it:
+it, because ffmpeg cannot publish it over RTSP. MJPEG with sound is the exception:
+the container keeps running and reports healthy, but only the sound arrives.
+Convert the file before mounting it:
 
 ```bash
 ffmpeg -i input.mov -c:v libx264 -bf 0 -g 50 -pix_fmt yuv420p -c:a aac output.mp4

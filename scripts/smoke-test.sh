@@ -295,5 +295,25 @@ SPEED="$(sed -n 's/.*speed= *\([0-9.]*\)x.*/\1/p' <<<"$OUT" | tail -1)"
 echo "speed after the stall: ${SPEED}x"
 awk -v speed="$SPEED" 'BEGIN { exit !(speed > 1.7) }' || fail "the stream stays behind after a stall"
 
+echo "==> Case 13: an AVI keeps its speed when it loops"
+docker run --rm --entrypoint ffmpeg \
+  -v "${AUDIO_FIXTURE_DIR}:/fixture" \
+  "$IMAGE" \
+  -v error -i /fixture/audio-video.mp4 -c:v copy -an /fixture/silent.avi
+
+docker rm -f fake-rtsp-smoke-13 >/dev/null 2>&1 || true
+CONTAINERS+=("fake-rtsp-smoke-13")
+docker run -d --name fake-rtsp-smoke-13 \
+  -p 8564:8554 \
+  -v "${AUDIO_FIXTURE_DIR}:/videos:ro" \
+  -e VIDEO_PATH=/videos/silent.avi \
+  "$IMAGE" >/dev/null
+wait_for_healthy fake-rtsp-smoke-13
+# The clip lasts 2 seconds. If its clock stops at the first loop, a client never
+# gets to second 6.
+docker run --rm --network host --entrypoint timeout "$IMAGE" 30 \
+  ffmpeg -v error -rtsp_transport tcp -i rtsp://127.0.0.1:8564/stream \
+  -t 6 -c copy -f null - || fail "the clock of the stream stops when an AVI loops"
+
 echo
 echo "All smoke tests passed for $IMAGE"
