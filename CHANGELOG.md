@@ -39,6 +39,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   now and then.
 - The delay added up on a busy machine: after every stall ffmpeg caught up at only
   1.05 times the normal speed. It now does so at double speed.
+- H.264 without sound in an AVI or WMV file played too fast from the second loop
+  on, and some players stuttered or froze.
 - The quickstart showed no picture where UDP is blocked. It now asks for TCP.
 - The container stops at once when mediamtx rejects a setting, instead of after
   ten seconds.

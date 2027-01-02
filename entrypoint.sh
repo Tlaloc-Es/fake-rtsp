@@ -176,9 +176,13 @@ start_ffmpeg() {
 
     # Loop the video indefinitely and push it to mediamtx via RTSP.
     # -c copy passes the original codec through: no re-encode, no quality loss.
+    # +genpts: AVI and WMV do not store when to show each picture. Without it ffmpeg
+    # takes the clip for 0 seconds long, so from the second loop on it believes it is
+    # late and rushes.
     ffmpeg \
       -loglevel warning \
       -re -readrate_catchup 2 \
+      -fflags +genpts \
       -stream_loop -1 \
       -i "$VIDEO_PATH" \
       -c copy \
